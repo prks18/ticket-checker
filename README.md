@@ -52,6 +52,30 @@ On the public ntfy.sh server, anyone who knows your topic name can read it, so k
 
 Restart the server after editing `.env`. Use **Send test alert** on the dashboard to check the channels.
 
+## Running it 24/7 (deploy)
+
+Your Mac sleeping pauses the checks, so for always-on alerts run it on a small hosted machine. It needs a **process that stays running** and a **disk that persists** (it polls on timers and stores rules in SQLite), so it fits a container host like [Fly.io](https://fly.io), Railway or Render. Serverless platforms such as Vercel and Netlify don't fit as it is.
+
+**Set a password first.** A hosted copy is reachable by anyone with the URL. Set `DASHBOARD_PASSWORD` (user `admin`, or `DASHBOARD_USER`). The server refuses to start on a public address without one. Failed logins are rate limited, and `/api/health` is the only open URL.
+
+### Fly.io
+
+```bash
+brew install flyctl && fly auth login
+# edit fly.toml: set a unique `app` name
+fly launch --no-deploy --copy-config          # registers the app, keeps fly.toml
+fly volumes create ticketdata --region bom --size 1   # 1 GB disk for the database
+fly secrets set DASHBOARD_PASSWORD='choose-a-long-one' \
+  NTFY_TOPIC='your-long-random-topic' \
+  TELEGRAM_BOT_TOKEN='...' TELEGRAM_CHAT_ID='...'   # whichever alert channels you use
+fly deploy
+fly status && fly open
+```
+
+Run **one** machine only: the database is a single file on one volume, so don't scale it to two. Check **Test Scraper Now** right after deploying, because District might treat a data-centre address differently from your home connection. Logs: `fly logs`.
+
+Railway and Render work with the same `Dockerfile`: mount a volume at `/data` and set `HOST=0.0.0.0`, `DB_PATH=/data/watcher.db` and `DASHBOARD_PASSWORD`. Check each host's pricing for persistent disks.
+
 ## Using it
 
 1. Click **+ New rule**.

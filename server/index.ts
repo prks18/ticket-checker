@@ -17,6 +17,7 @@ import {
 } from './db.ts';
 import { addClient, broadcast } from './events.ts';
 import { cityLabel, fetchCatalog, fetchFormatOptions, listCities, listMovies, resolveMovie } from './district.ts';
+import { checkBasicAuth, clearFailures, isLockedOut, recordFailure } from './auth.ts';
 import { normaliseRuleInput, ValidationError } from './matcher.ts';
 import { buildAlertText, ntfyContent, sendExternal } from './notify.ts';
 import { cancel, broadcastRules, evaluate, scheduleNext, startAll } from './scheduler.ts';
@@ -240,7 +241,46 @@ function serveStatic(req: IncomingMessage, res: ServerResponse) {
   res.end(readFileSync(file));
 }
 
+const AUTH_ON = Boolean(config.auth.password);
+const isLocal = ['127.0.0.1', 'localhost', '::1'].includes(config.host);
+
+// A server reachable from other machines must not be open to everyone.
+if (!AUTH_ON && !isLocal && process.env.ALLOW_NO_AUTH !== '1') {
+  console.error(`Refusing to listen on ${config.host} without a password. Set DASHBOARD_PASSWORD (or ALLOW_NO_AUTH=1 to override).`);
+  process.exit(1);
+}
+
+/** The caller's address, honouring the proxy header that hosting platforms add. */
+function clientIp(req: IncomingMessage): string {
+  const fwd = (req.headers['fly-client-ip'] ?? req.headers['x-forwarded-for']) as string | undefined;
+  return fwd?.split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
+}
+
+/** Returns true when the request may proceed; otherwise it has already been answered. */
+function authorise(req: IncomingMessage, res: ServerResponse): boolean {
+  if (!AUTH_ON) return true;
+  const path = (req.url ?? '/').split('?')[0];
+  if (path === '/api/health') return true; // platform health checks carry no password
+  const ip = clientIp(req);
+  if (isLockedOut(ip)) {
+    res.writeHead(429, { 'Content-Type': 'text/plain', 'Retry-After': '600' });
+    res.end('Too many failed attempts. Try again later.');
+    return false;
+  }
+  if (checkBasicAuth(req.headers.authorization, config.auth.user, config.auth.password)) {
+    clearFailures(ip);
+    return true;
+  }
+  // No header at all is just the browser's first visit; only wrong passwords count against the limit.
+  if (req.headers.authorization) recordFailure(ip);
+  res.writeHead(401, { 'Content-Type': 'text/plain', 'WWW-Authenticate': 'Basic realm="Ticket Checker", charset="UTF-8"' });
+  res.end('Password required');
+  return false;
+}
+
 const server = createServer((req, res) => {
+  if ((req.url ?? '').split('?')[0] === '/api/health') return json(res, 200, { ok: true });
+  if (!authorise(req, res)) return;
   const handler = req.url?.startsWith('/api/') ? route(req, res) : Promise.resolve(serveStatic(req, res));
   handler.catch((e: unknown) => {
     // Validation/bad input -> 400; anything else (e.g. District unreachable) -> 502.
@@ -251,7 +291,7 @@ const server = createServer((req, res) => {
   });
 });
 
-server.listen(config.port, () => {
-  console.log(`District Watcher running at http://localhost:${config.port}`);
+server.listen(config.port, config.host, () => {
+  console.log(`Ticket Checker running at http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}${AUTH_ON ? ' (password protected)' : ''}`);
   startAll();
 });

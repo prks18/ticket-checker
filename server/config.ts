@@ -2,6 +2,10 @@ const env = process.env;
 
 export const config = {
   port: Number(env.PORT ?? 3000),
+  // Listen on localhost only unless told otherwise. Containers set HOST=0.0.0.0.
+  host: env.HOST ?? '127.0.0.1',
+  // When set, the whole dashboard and API ask for this password (HTTP Basic auth).
+  auth: { user: env.DASHBOARD_USER ?? 'admin', password: env.DASHBOARD_PASSWORD ?? '' },
   dbPath: env.DB_PATH ?? 'data/watcher.db',
   userAgent:
     env.USER_AGENT ??

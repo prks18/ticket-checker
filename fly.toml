@@ -1,0 +1,33 @@
+# Fly.io config. `app` must be globally unique: change it before `fly launch`.
+app = "ticketchecker-CHANGE-ME"
+primary_region = "bom" # Mumbai, closest to District's servers; change if you prefer
+
+[env]
+  HOST = "0.0.0.0"
+  PORT = "3000"
+  DB_PATH = "/data/watcher.db"
+
+# Persistent disk for the SQLite database (create it once: see README).
+[mounts]
+  source = "ticketdata"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # The watcher polls on timers, so the machine must never be stopped for being idle.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/api/health"
+    timeout = "5s"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory = "256mb"
