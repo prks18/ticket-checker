@@ -64,7 +64,7 @@ Your Mac sleeping pauses the checks, so for always-on alerts run it on a small h
 brew install flyctl && fly auth login
 # edit fly.toml: set a unique `app` name
 fly launch --no-deploy --copy-config          # registers the app, keeps fly.toml
-fly volumes create ticketdata --region bom --size 1   # 1 GB disk for the database
+fly volumes create ticketdata --region sin --size 1   # 1 GB disk for the database
 fly secrets set DASHBOARD_PASSWORD='choose-a-long-one' \
   NTFY_TOPIC='your-long-random-topic' \
   TELEGRAM_BOT_TOKEN='...' TELEGRAM_CHAT_ID='...'   # whichever alert channels you use

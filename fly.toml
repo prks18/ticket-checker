@@ -1,6 +1,6 @@
 # Fly.io config. `app` must be globally unique: change it before `fly launch`.
-app = "ticketchecker-CHANGE-ME"
-primary_region = "bom" # Mumbai, closest to District's servers; change if you prefer
+app = "ticketchecker-1e893b"
+primary_region = "sin" # Singapore, the nearest Fly region to India (Mumbai is no longer offered)
 
 [env]
   HOST = "0.0.0.0"
