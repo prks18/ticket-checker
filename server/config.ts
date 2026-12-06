@@ -1,0 +1,30 @@
+const env = process.env;
+
+export const config = {
+  port: Number(env.PORT ?? 3000),
+  dbPath: env.DB_PATH ?? 'data/watcher.db',
+  userAgent:
+    env.USER_AGENT ??
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+  telegram: {
+    token: env.TELEGRAM_BOT_TOKEN ?? '',
+    chatId: env.TELEGRAM_CHAT_ID ?? '',
+  },
+  discordWebhook: env.DISCORD_WEBHOOK_URL ?? '',
+  ntfy: {
+    server: (env.NTFY_SERVER ?? 'https://ntfy.sh').replace(/\/+$/, ''),
+    topic: env.NTFY_TOPIC ?? '',
+    token: env.NTFY_TOKEN ?? '', // only for protected topics / self-hosted servers
+  },
+  // Delay between District requests within one check (ms), to stay polite.
+  requestGapMs: 1500,
+  requestTimeoutMs: 20_000,
+};
+
+export function channelsConfigured() {
+  return {
+    telegram: Boolean(config.telegram.token && config.telegram.chatId),
+    discord: Boolean(config.discordWebhook),
+    ntfy: Boolean(config.ntfy.topic),
+  };
+}

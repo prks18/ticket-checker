@@ -1,0 +1,30 @@
+{
+  "name": "district-watcher",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local watcher that alerts when District movie bookings open for your preferences",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "start": "npm run build && node --env-file-if-exists=.env server/index.ts",
+    "server": "node --env-file-if-exists=.env server/index.ts",
+    "test": "node --env-file-if-exists=.env --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}
