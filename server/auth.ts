@@ -7,15 +7,24 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ha, hb);
 }
 
-/** True when an `Authorization: Basic ...` header carries the right user and password. */
-export function checkBasicAuth(header: string | undefined, user: string, password: string): boolean {
-  if (!header?.startsWith('Basic ')) return false;
+export type AuthResult = 'ok' | 'no-credentials' | 'malformed' | 'wrong-username' | 'wrong-password';
+
+/** Explains the outcome of a Basic auth header. Never returns or logs the password itself. */
+export function describeBasicAuth(header: string | undefined, user: string, password: string): AuthResult {
+  if (!header) return 'no-credentials';
+  if (!header.startsWith('Basic ')) return 'malformed';
   const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
   const i = decoded.indexOf(':');
-  if (i < 0) return false;
+  if (i < 0) return 'malformed';
   const okUser = safeEqual(decoded.slice(0, i), user);
   const okPass = safeEqual(decoded.slice(i + 1), password);
-  return okUser && okPass;
+  if (okUser && okPass) return 'ok';
+  return okUser ? 'wrong-password' : 'wrong-username';
+}
+
+/** True when an `Authorization: Basic ...` header carries the right user and password. */
+export function checkBasicAuth(header: string | undefined, user: string, password: string): boolean {
+  return describeBasicAuth(header, user, password) === 'ok';
 }
 
 /**

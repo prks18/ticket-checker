@@ -17,7 +17,7 @@ import {
 } from './db.ts';
 import { addClient, broadcast } from './events.ts';
 import { cityLabel, fetchCatalog, fetchFormatOptions, listCities, listMovies, resolveMovie } from './district.ts';
-import { checkBasicAuth, clearFailures, isLockedOut, recordFailure } from './auth.ts';
+import { clearFailures, describeBasicAuth, isLockedOut, recordFailure } from './auth.ts';
 import { normaliseRuleInput, ValidationError } from './matcher.ts';
 import { buildAlertText, ntfyContent, sendExternal } from './notify.ts';
 import { cancel, broadcastRules, evaluate, scheduleNext, startAll } from './scheduler.ts';
@@ -263,16 +263,21 @@ function authorise(req: IncomingMessage, res: ServerResponse): boolean {
   if (path === '/api/health') return true; // platform health checks carry no password
   const ip = clientIp(req);
   if (isLockedOut(ip)) {
+    console.log(`auth: ${ip} is locked out after too many failed attempts`);
     res.writeHead(429, { 'Content-Type': 'text/plain', 'Retry-After': '600' });
     res.end('Too many failed attempts. Try again later.');
     return false;
   }
-  if (checkBasicAuth(req.headers.authorization, config.auth.user, config.auth.password)) {
+  const result = describeBasicAuth(req.headers.authorization, config.auth.user, config.auth.password);
+  if (result === 'ok') {
     clearFailures(ip);
     return true;
   }
-  // No header at all is just the browser's first visit; only wrong passwords count against the limit.
-  if (req.headers.authorization) recordFailure(ip);
+  // No header at all is just the browser's first visit; only wrong credentials count against the limit.
+  if (result !== 'no-credentials') {
+    recordFailure(ip);
+    console.log(`auth: login failed from ${ip}: ${result}`); // reason only, never the password
+  }
   res.writeHead(401, { 'Content-Type': 'text/plain', 'WWW-Authenticate': 'Basic realm="Ticket Checker", charset="UTF-8"' });
   res.end('Password required');
   return false;

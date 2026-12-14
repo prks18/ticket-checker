@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkBasicAuth, isLockedOut, recordFailure, resetAuthState } from '../server/auth.ts';
+import { checkBasicAuth, describeBasicAuth, isLockedOut, recordFailure, resetAuthState } from '../server/auth.ts';
 
 const basic = (u: string, p: string) => 'Basic ' + Buffer.from(`${u}:${p}`).toString('base64');
 
@@ -19,6 +19,14 @@ test('basic auth accepts only the exact user and password', () => {
   assert.equal(checkBasicAuth('Basic !!!notbase64', 'admin', 's3cret'), false);
   // a password containing a colon still works
   assert.equal(checkBasicAuth(basic('admin', 'a:b:c'), 'admin', 'a:b:c'), true);
+});
+
+test('failed logins say why, without exposing the password', () => {
+  assert.equal(describeBasicAuth(undefined, 'admin', 'pw'), 'no-credentials');
+  assert.equal(describeBasicAuth('Bearer x', 'admin', 'pw'), 'malformed');
+  assert.equal(describeBasicAuth(basic('root', 'pw'), 'admin', 'pw'), 'wrong-username');
+  assert.equal(describeBasicAuth(basic('admin', 'bad'), 'admin', 'pw'), 'wrong-password');
+  assert.equal(describeBasicAuth(basic('admin', 'pw'), 'admin', 'pw'), 'ok');
 });
 
 test('repeated wrong passwords lock an address out, then it expires', () => {
