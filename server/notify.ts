@@ -1,4 +1,4 @@
-import { config } from './config.ts';
+import { config, effectiveDiscordWebhook, effectiveNtfyTopic } from './config.ts';
 import { BASE, titleFromSlug } from './district.ts';
 import type { Rule, Session } from './types.ts';
 
@@ -118,8 +118,9 @@ export async function sendTelegram(text: string): Promise<ChannelResult> {
 }
 
 export async function sendDiscord(text: string): Promise<ChannelResult> {
-  if (!config.discordWebhook) return { channel: 'discord', ok: false, error: 'not configured' };
-  return postWithRetry('discord', config.discordWebhook, { content: text.slice(0, 2000), flags: 4 /* suppress embeds */ });
+  const webhook = effectiveDiscordWebhook();
+  if (!webhook) return { channel: 'discord', ok: false, error: 'not configured' };
+  return postWithRetry('discord', webhook, { content: text.slice(0, 2000), flags: 4 /* suppress embeds */ });
 }
 
 /**
@@ -129,7 +130,7 @@ export async function sendDiscord(text: string): Promise<ChannelResult> {
  */
 export function buildNtfyBody(text: string, content?: NtfyContent) {
   return {
-    topic: config.ntfy.topic,
+    topic: effectiveNtfyTopic(),
     title: content?.title ?? 'District Watcher',
     message: text.slice(0, 3500), // ntfy's limit is 4096 bytes
     priority: content?.priority ?? 3,
@@ -142,7 +143,7 @@ export function buildNtfyBody(text: string, content?: NtfyContent) {
 }
 
 export async function sendNtfy(text: string, content?: NtfyContent): Promise<ChannelResult> {
-  if (!config.ntfy.topic) return { channel: 'ntfy', ok: false, error: 'not configured' };
+  if (!effectiveNtfyTopic()) return { channel: 'ntfy', ok: false, error: 'not configured' };
   return postWithRetry('ntfy', config.ntfy.server, buildNtfyBody(text, content), config.ntfy.token ? { Authorization: `Bearer ${config.ntfy.token}` } : {});
 }
 

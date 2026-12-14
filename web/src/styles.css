@@ -51,6 +51,8 @@ button.small { padding: 4px 8px; font-size: 12px; }
 .chip { background: #232836; border: 1px solid var(--border); border-radius: 999px; padding: 4px 8px 4px 12px; font-size: 13px; color: var(--text); display: inline-flex; gap: 6px; align-items: center; }
 .chip button { background: none; color: var(--muted); padding: 0 4px; font-size: 14px; }
 .pill { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; }
+.pill.on { color: var(--ok); border-color: #2f5a48; background: #16281f; }
+.settings-actions { margin-top: 12px; }
 .form { display: flex; flex-direction: column; gap: 14px; border-color: #3a4152; }
 .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .test-panel { border-top: 1px solid var(--border); padding-top: 12px; font-size: 14px; }

@@ -4,18 +4,26 @@ import { api } from './api';
 import { alertsEnabled, enableAlerts, notify, startAlarm, stopAlarm } from './alarm';
 import { RuleForm } from './RuleForm';
 
-interface Config {
-  channels: { telegram: boolean; discord: boolean; ntfy: boolean };
+interface ChannelState {
+  telegram: boolean;
+  discord: boolean;
+  ntfy: boolean;
 }
+
+type Channel = 'ntfy' | 'discord' | 'telegram';
+const CHANNELS: { id: Channel; label: string }[] = [
+  { id: 'ntfy', label: '📲 ntfy' },
+  { id: 'discord', label: '💬 Discord' },
+];
 
 export function App() {
   const [rules, setRules] = useState<Rule[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [config, setConfig] = useState<Config | null>(null);
+  const [channels, setChannels] = useState<ChannelState | null>(null);
+  const [ntfyTopic, setNtfyTopic] = useState('');
   const [editing, setEditing] = useState<Rule | 'new' | null>(null);
   const [alerting, setAlerting] = useState(false);
   const [alertsOn, setAlertsOn] = useState(alertsEnabled());
-  const [notifPerm, setNotifPerm] = useState<string>(typeof Notification !== 'undefined' ? Notification.permission : 'unsupported');
   const [error, setError] = useState<string | null>(null);
   const rulesRef = useRef<Rule[]>([]);
   rulesRef.current = rules;
@@ -29,10 +37,51 @@ export function App() {
     }
   }, []);
 
+  async function loadSettings() {
+    try {
+      const s = await api<{ ntfyTopic: string; discordWebhookSet: boolean; channels: ChannelState }>('/api/settings');
+      setNtfyTopic(s.ntfyTopic);
+      setChannels(s.channels);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const [saving, setSaving] = useState(false);
+  const saveSettings = async () => {
+    setSaving(true);
+    try {
+      const body: Record<string, string> = {};
+      if (ntfyTopic.trim() !== '') body.ntfyTopic = ntfyTopic; // empty clears the override → falls back to env
+      await api('/api/settings', { method: 'PUT', body });
+      setChannels((await api<{ channels: ChannelState }>('/api/settings')).channels);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const [sending, setSending] = useState<Channel | 'all' | null>(null);
+  const testAlert = async (channel: Channel | 'all') => {
+    setSending(channel);
+    try {
+      const r = await api<{ results: { channel: Channel; ok: boolean; error?: string }[] }>('/api/test-alert', { method: 'POST', body: channel === 'all' ? {} : { channel } });
+      for (const res of r.results) {
+        if (!res.ok) console.warn(`test alert → ${res.channel}:`, res.error);
+        else console.log(`test alert → ${res.channel}: sent ✓`);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSending(null);
+    }
+  };
+
   useEffect(() => {
     api<Rule[]>('/api/rules').then(setRules).catch((e: Error) => setError(e.message));
     api<LogEntry[]>('/api/logs').then(setLogs).catch(() => {});
-    api<Config>('/api/config').then(setConfig).catch(() => {});
+    loadSettings();
 
     const es = new EventSource('/api/events');
     es.addEventListener('rules', (e) => setRules(JSON.parse((e as MessageEvent).data)));
@@ -58,9 +107,8 @@ export function App() {
   };
 
   const enable = async () => {
-    const perm = await enableAlerts();
+    await enableAlerts();
     setAlertsOn(alertsEnabled());
-    setNotifPerm(perm);
   };
 
   const triggeredCount = rules.filter((r) => r.status === 'Triggered').length;
@@ -73,13 +121,8 @@ export function App() {
           <p className="muted">Polls district.in and alerts you when bookings open for your rules.</p>
         </div>
         <div className="row">
-          <span className="pill">{config?.channels.telegram ? '✅ Telegram' : '⚪ Telegram off'}</span>
-          <span className="pill">{config?.channels.discord ? '✅ Discord' : '⚪ Discord off'}</span>
-          <span className="pill">{config?.channels.ntfy ? '✅ ntfy' : '⚪ ntfy off'}</span>
-          <button className="ghost" onClick={() => void act(() => api('/api/test-alert', { body: {} }))}>Send test alert</button>
-          <button onClick={enable} disabled={alertsOn && notifPerm === 'granted'}>
-            {alertsOn ? (notifPerm === 'granted' ? 'Alerts enabled' : 'Sound enabled') : 'Enable alerts'}
-          </button>
+          <span className={`pill ${channels?.ntfy ? 'on' : ''}`}>{channels?.ntfy ? '✅ ntfy' : '⚪ ntfy off'}</span>
+          {channels && !channels.ntfy && <button className="ghost small" onClick={enable}>Browser alerts</button>}
           {!editing && <button onClick={() => setEditing('new')}>+ New rule</button>}
         </div>
       </header>
@@ -103,6 +146,31 @@ export function App() {
           }}
         />
       )}
+
+      <section className="card">
+        <h2>Notifications</h2>
+        <div className="grid2">
+          <label>
+            ntfy topic
+            <input
+              value={ntfyTopic}
+              onChange={(e) => setNtfyTopic(e.target.value)}
+              placeholder="e.g. my-district-watcher-x7f3k"
+              spellCheck={false}
+            />
+            <span className="hint">Create a topic in the ntfy app (or just pick any long random name), then save it here so alerts push to your phone.</span>
+          </label>
+        </div>
+        <div className="row settings-actions">
+          <button onClick={saveSettings} disabled={saving || !ntfyTopic.trim()}>{saving ? 'Saving…' : 'Save ntfy topic'}</button>
+          {CHANNELS.map((c) => (
+            <button key={c.id} className="ghost" disabled={!channels?.[c.id] || sending !== null} onClick={() => void testAlert(c.id)}>
+              {sending === c.id ? 'Sending…' : `Test ${c.label}`}
+            </button>
+          ))}
+        </div>
+        <p className="hint">A Discord webhook can be set in the Railway variables (DISCORD_WEBHOOK_URL); ntfy also works from an NTFY_TOPIC variable.</p>
+      </section>
 
       <section className="rules">
         {rules.length === 0 && <div className="card empty">No watch rules yet. Click <strong>+ New rule</strong> to start.</div>}

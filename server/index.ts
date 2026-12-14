@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { channelsConfigured, config } from './config.ts';
+import { channelsConfigured, config, effectiveDiscordWebhook, effectiveNtfyTopic, runtime } from './config.ts';
 import {
   addLog,
   deleteRule,
@@ -19,7 +19,7 @@ import { addClient, broadcast } from './events.ts';
 import { cityLabel, fetchCatalog, fetchFormatOptions, listCities, listMovies, resolveMovie } from './district.ts';
 import { clearFailures, describeBasicAuth, isLockedOut, recordFailure } from './auth.ts';
 import { normaliseRuleInput, ValidationError } from './matcher.ts';
-import { buildAlertText, ntfyContent, sendExternal } from './notify.ts';
+import { buildAlertText, ntfyContent, sendDiscord, sendNtfy, sendTelegram } from './notify.ts';
 import { cancel, broadcastRules, evaluate, scheduleNext, startAll } from './scheduler.ts';
 import type { RuleInput } from './types.ts';
 
@@ -86,6 +86,27 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   if (method === 'GET' && path === '/api/logs') return json(res, 200, recentLogs());
 
   if (method === 'GET' && path === '/api/config') return json(res, 200, { channels: channelsConfigured(), cities: ['bengaluru', 'chennai', 'delhi-ncr', 'hyderabad', 'mumbai', 'jaipur', 'pune', 'lucknow', 'vizag', 'guntur', 'trivandrum', 'kochi'] });
+
+  if (method === 'GET' && path === '/api/settings') {
+    // Values shown in the dashboard. The webhook is masked so it isn't sitting around in full form.
+    const webhook = effectiveDiscordWebhook();
+    return json(res, 200, {
+      ntfyTopic: effectiveNtfyTopic(),
+      discordWebhookSet: Boolean(webhook),
+      discordWebhookTail: webhook ? `…${webhook.slice(-8)}` : '',
+      channels: channelsConfigured(),
+    });
+  }
+
+  if (method === 'PUT' && path === '/api/settings') {
+    // Runtime overrides for settings that don't have their own form field elsewhere.
+    // Stored in memory for this process; env vars remain the baseline after a restart
+    // unless an override has been set again (see config.ts).
+    const body = await readJson<{ ntfyTopic?: string; discordWebhook?: string }>(req);
+    if ('ntfyTopic' in body) runtime.ntfyTopic = (body.ntfyTopic ?? '').trim();
+    if ('discordWebhook' in body) runtime.discordWebhook = (body.discordWebhook ?? '').trim().replace(/\/+$/, '');
+    return json(res, 200, { channels: channelsConfigured() });
+  }
 
   if (method === 'GET' && path === '/api/cities') return json(res, 200, await listCities());
 
@@ -208,12 +229,20 @@ async function route(req: IncomingMessage, res: ServerResponse) {
   }
 
   if (method === 'POST' && path === '/api/test-alert') {
-    const body = await readJson<{ ruleId?: number }>(req);
+    // Send a real notification through one or every configured channel.
+    const body = await readJson<{ ruleId?: number; channel?: string }>(req);
     const rule = body.ruleId ? getRule(body.ruleId) : null;
     const text = rule
       ? buildAlertText(rule, rule.matches.length ? rule.matches : [])
-      : '🧪 District Watcher test alert: your Telegram/Discord setup works.';
-    const results = await sendExternal(text, rule && rule.matches.length ? ntfyContent(rule, rule.matches) : { title: '🧪 District Watcher test alert' });
+      : '🧪 District Watcher test alert: your notification setup works.';
+    const ntfy = rule && rule.matches.length ? ntfyContent(rule, rule.matches) : undefined;
+    let results;
+    if (body.channel === 'ntfy') results = [await sendNtfy(text, ntfy)];
+    else if (body.channel === 'discord') results = [await sendDiscord(text)];
+    else if (body.channel === 'telegram') results = [await sendTelegram(text)];
+    else {
+      results = await Promise.all([sendTelegram(text), sendDiscord(text), sendNtfy(text, ntfy)]);
+    }
     return json(res, 200, { results });
   }
 
