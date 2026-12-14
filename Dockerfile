@@ -15,7 +15,6 @@ ENV HOST=0.0.0.0 PORT=3000 DB_PATH=/data/watcher.db
 COPY package.json ./
 COPY server ./server
 COPY --from=build /app/web/dist ./web/dist
-# SQLite database lives on a mounted volume so rules survive restarts and deploys.
-VOLUME /data
+# SQLite database lives at DB_PATH (point it at the Railway volume mount, e.g. /data)
 EXPOSE 3000
 CMD ["node", "server/index.ts"]
